@@ -137,6 +137,14 @@ class ClusterEnricher:
             with self.db.get_cursor() as cur:
                 cur.executemany("UPDATE clusters SET tags = %s WHERE id = %s;", updates)
 
+def is_article_new(cur_url: str, db_manager: DatabaseManager) -> bool:
+    url_query = "SELECT 1 FROM embedded_articles WHERE url = %s LIMIT 1;"
+    with db_manager.get_cursor() as cur:
+        cur.execute(url_query, (cur_url,))
+        result = cur.fetchone()
+    return result is None
+
+
 
 def save_data_to_postgres(
     db_manager: DatabaseManager,
@@ -213,6 +221,7 @@ def aggregate_news_articles(
             continue
 
         try:
+            #Zaciaga RSS z feedparsera
             response = requests.get(source["url"], headers=POLITE_HEADERS, timeout=10)
             feed = feedparser.parse(response.content)
         except Exception as e:
@@ -230,7 +239,7 @@ def aggregate_news_articles(
                 continue
 
             title = entry.get("title", "Brak tytułu")
-            summary = clean_html(entry.get("summary", ""))[:300]
+            summary = clean_html(entry.get("summary", ""))[:300] # czysci ze znakow html
             if len(summary) == 300:
                 summary += "..."
 
@@ -246,10 +255,15 @@ def aggregate_news_articles(
             })
 
             if len(batch) >= batch_size:
+
                 process_batch(db_manager, batch, distance_threshold=distance_threshold)
+                for element in batch:
+                    print(element)
+                    breakpoint()
                 batch.clear()
 
     if batch:
+
         process_batch(db_manager, batch, distance_threshold=distance_threshold)
 
 
@@ -339,6 +353,7 @@ class Command(BaseCommand):
         db_manager = DatabaseManager()
 
         self.stdout.write(self.style.NOTICE("Aggregating and embedding news articles..."))
+
         aggregate_news_articles(
             db_manager,
             SOURCES,
